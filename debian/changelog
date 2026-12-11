@@ -4,9 +4,16 @@ libmtcmaster (0.0.2-2) UNRELEASED; urgency=medium
     MtcMaster to Midi Through first. It checks that the connection exists and
     uses it, with a warning. With no connection at all it still ends the
     process, now saying why. (ClickUp 1amfwm7h80c)
+  * UPGRADE NOTE: after installing, check that "readlink
+    /usr/lib/libmtcmaster.so.0" says libmtcmaster.so.0.1. Some boxes keep a
+    backup in /usr/lib (libmtcmaster.so.0.1.bak-20260605) that ldconfig prefers
+    to the packaged file: move it out of /usr/lib and run ldconfig. Then restart
+    cuems-controller-engine, with no show running, and load the project again.
+    (ClickUp 1amfwm7h80c)
   * Links libasound2 directly; Depends now lists the shared libraries in use
-    (librtmidi6 was missing).
+    (librtmidi6 was missing). (ClickUp 1amfwm7h80c)
   * `make race-test`: the race made deterministic, with no timecode sent.
+    (ClickUp 1amfwm7h80c)
 
  -- Ion Reguera <ion@stagelab.coop>  Fri, 11 Dec 2026 13:45:00 +0100
 
