@@ -1,8 +1,13 @@
+# ***
+# SPDX-FileCopyrightText: 2026 Stagelab Coop SCCL
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileContributor: Ion Reguera <ion@stagelab.coop>
+# ***
 #Compiler, compiler flags and linker flags
 CXX = g++
 CXXFLAGS = -Wall -Werror -Wextra -std=c++17 -O3 -fPIC -g -I /usr/include/rtmidi
 LDFLAGS =  -fsanitize=address
-LBLIBS = -lpthread -lrtmidi
+LBLIBS = -lpthread -lrtmidi -lasound
 
 #PREFIX is environment variable, but if it is not set, then set default value
 ifeq ($(prefix),)
@@ -19,7 +24,7 @@ SRC := $(wildcard *.cpp)
 INC := $(wildcard *.h)
 OBJ := $(SRC:.cpp=.o)
 
-.PHONY: clean install all
+.PHONY: clean install all race-test
 
 all: lib
 
@@ -34,8 +39,17 @@ lib$(NAME).so.$(MAJOR): lib$(NAME).so.$(VERSION)
 lib$(NAME).so.$(VERSION): $(OBJ)
 	$(CXX) -shared -Wl,-soname,lib$(NAME).so.$(MAJOR) $(OBJ) -o $@ $(LBLIBS)
 
+# Needs a machine with an ALSA sequencer (/dev/snd/seq). Not called "test" or
+# "check": debhelper would run it in the package build, where there is none.
+# Sends nothing: see tests/test_connection.py --send.
+race-test: lib tests/connect_shim.so
+	python3 tests/test_connection.py
+
+tests/connect_shim.so: tests/connect_shim.c
+	$(CC) -Wall -Werror -Wextra -shared -fPIC $< -o $@ -ldl -lasound
+
 clean:
-	rm -rf ${OBJ} lib$(NAME).so.$(VERSION) lib$(NAME).so.$(MAJOR) lib$(NAME).so
+	rm -rf ${OBJ} lib$(NAME).so.$(VERSION) lib$(NAME).so.$(MAJOR) lib$(NAME).so tests/connect_shim.so
 
 
 

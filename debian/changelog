@@ -1,3 +1,15 @@
+libmtcmaster (0.0.2-2) UNRELEASED; urgency=medium
+
+  * The sender no longer ends the engine when cuems-midiconnector connects
+    MtcMaster to Midi Through first. It checks that the connection exists and
+    uses it, with a warning. With no connection at all it still ends the
+    process, now saying why. (ClickUp 1amfwm7h80c)
+  * Links libasound2 directly; Depends now lists the shared libraries in use
+    (librtmidi6 was missing).
+  * `make race-test`: the race made deterministic, with no timecode sent.
+
+ -- Ion Reguera <ion@stagelab.coop>  Fri, 11 Dec 2026 13:45:00 +0100
+
 libmtcmaster (0.0.2-1) UNRELEASED; urgency=low
 
   * Precision timing: clock_nanosleep(TIMER_ABSTIME) + precise per-rate frame

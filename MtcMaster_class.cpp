@@ -1,3 +1,10 @@
+/*
+ * ***
+ * SPDX-FileCopyrightText: 2026 Stagelab Coop SCCL
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * SPDX-FileContributor: Ion Reguera <ion@stagelab.coop>
+ * ***
+ */
 //////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////
@@ -8,6 +15,8 @@
 
 #include "MtcMaster_class.h"
 #include <iostream>  // std::cerr for the openPort fallback warning
+#include <alsa/asoundlib.h>  // the existing-connection check (alreadyConnectedTo)
+#include <unistd.h>  // getpid
 #include <time.h>    // clock_nanosleep, clock_gettime, TIMER_ABSTIME (precision timing)
 
 using namespace std;
@@ -18,6 +27,53 @@ unsigned short MtcMaster::instanceCount = 0; // Instance counter
 std::mutex MtcMaster::mtx;
 bool MtcMaster::playing = false;
 
+//--------------------------------------------------------------
+// Is the MTC port of this process already connected to the port at this address
+// ("14:0")? RtMidi hides its ALSA handle, so the question is asked from a
+// short-lived client of our own. With several senders in one process they must
+// all be connected: which of them is being opened cannot be told apart.
+static bool alreadyConnectedTo(const string& clientName, const string& address)
+{
+    snd_seq_t *seq = nullptr;
+    if ( snd_seq_open( &seq, "default", SND_SEQ_OPEN_OUTPUT, 0 ) < 0 ) return false;
+
+    snd_seq_addr_t target;
+    unsigned int senders = 0, connected = 0;
+    if ( snd_seq_parse_address( seq, &target, address.c_str() ) == 0 ) {
+        snd_seq_client_info_t *client;
+        snd_seq_port_info_t *port;
+        snd_seq_query_subscribe_t *query;
+        snd_seq_client_info_alloca( &client );
+        snd_seq_port_info_alloca( &port );
+        snd_seq_query_subscribe_alloca( &query );
+
+        snd_seq_client_info_set_client( client, -1 );
+        while ( snd_seq_query_next_client( seq, client ) >= 0 ) {
+            if ( snd_seq_client_info_get_pid( client ) != getpid() ) continue;
+            if ( clientName != snd_seq_client_info_get_name( client ) ) continue;
+            ++senders;
+
+            bool found = false;
+            snd_seq_port_info_set_client( port, snd_seq_client_info_get_client( client ) );
+            snd_seq_port_info_set_port( port, -1 );
+            while ( !found && snd_seq_query_next_port( seq, port ) >= 0 ) {
+                snd_seq_query_subscribe_set_root( query, snd_seq_port_info_get_addr( port ) );
+                snd_seq_query_subscribe_set_type( query, SND_SEQ_QUERY_SUBS_READ );
+                snd_seq_query_subscribe_set_index( query, 0 );
+                while ( !found && snd_seq_query_port_subscribers( seq, query ) >= 0 ) {
+                    const snd_seq_addr_t *to = snd_seq_query_subscribe_get_addr( query );
+                    found = ( to->client == target.client && to->port == target.port );
+                    snd_seq_query_subscribe_set_index(
+                        query, snd_seq_query_subscribe_get_index( query ) + 1 );
+                }
+            }
+            if ( found ) ++connected;
+        }
+    }
+    snd_seq_close( seq );
+    return senders > 0 && connected == senders;
+}
+
 ////////////////////////////////////////////
 // Contrstuctors and Destructors
 MtcMaster::MtcMaster(   RtMidi::Api api,
@@ -27,6 +83,7 @@ MtcMaster::MtcMaster(   RtMidi::Api api,
                             :   // Members initialization
                             RtMidiOut(api, clientName),
                             mtcTimeVector(4, 0),
+                            alsaClientName(clientName),
                             mtcTime(0),
                             currentFrameRate(setUpFR)
 {
@@ -80,10 +137,14 @@ MtcMaster::MtcMaster(   RtMidi::Api api,
                       << "found among " << nPorts << " ports; using index 0"
                       << std::endl;
         }
-        openPort( target, "MTCPort" );
+        connectPort( target, "MTCPort" );
     }
     catch ( RtMidiError &error ) {
-        error.printMessage();
+        // With no connection there is no timecode and nothing follows the show.
+        // The callers cannot be told yet (they do not check for a null sender),
+        // so end the process: systemd starts the engine again.
+        std::cerr << "[libmtcmaster] ERROR: the MTC port has no connection: "
+                  << error.getMessage() << " Ending the process." << std::endl;
         exit( EXIT_FAILURE );
     }
 
@@ -125,6 +186,27 @@ MtcMaster::~MtcMaster(void) {
 
 ////////////////////////////////////////////
 // Member methods
+
+//--------------------------------------------------------------
+// openPort creates our port and then connects it. Between the two steps
+// cuems-midiconnector, which watches for new ports, can make the same
+// connection first; ALSA then refuses ours as a duplicate. The connection we
+// wanted exists, and messages go to whoever is subscribed, so that is not an
+// error. Anything else is thrown on. See ClickUp 1amfwm7h80c.
+void MtcMaster::connectPort(unsigned int portNumber, const string& portName)
+{
+    const string target = getPortName( portNumber );  // "client:port 14:0"
+    try {
+        openPort( portNumber, portName );
+    }
+    catch ( RtMidiError &error ) {
+        if ( getCurrentApi() != RtMidi::LINUX_ALSA
+             || !alreadyConnectedTo( alsaClientName, target.substr( target.rfind(' ') + 1 ) ) )
+            throw;
+        std::cerr << "[libmtcmaster] WARNING: " << target << " was already connected to "
+                  << "the MTC port by another program; using that connection" << std::endl;
+    }
+}
 
 //--------------------------------------------------------------
 void MtcMaster::sendMtcPosition(bool settleDelay)
