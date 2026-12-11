@@ -1,3 +1,10 @@
+/*
+ * ***
+ * SPDX-FileCopyrightText: 2026 Stagelab Coop SCCL
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * SPDX-FileContributor: Ion Reguera <ion@stagelab.coop>
+ * ***
+ */
 //////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////
 //////////////////////////////////////////////////////////
@@ -87,6 +94,8 @@ class MtcMaster : public RtMidiOut
     // seeks (setTime, play-start); false for the periodic network resync (where
     // a 4ms hitch would disrupt the very next quarter-frame's cadence).
     void sendMtcPosition(bool settleDelay = true);
+    // openPort, but a connection that another program already made is accepted.
+    void connectPort(unsigned int portNumber, const string& portName);
     void play();
     void pause();
     void stop();
@@ -116,6 +125,7 @@ class MtcMaster : public RtMidiOut
 
     //////////////////////////////////////////
     // Private variables
+    const string alsaClientName;
     uint64_t mtcTime;               // MTC time in nanoseconds
     FrameRate currentFrameRate;     // Current Frame Rate
     unsigned char currentFRBits;    // Current Time code bits for MTC messages
